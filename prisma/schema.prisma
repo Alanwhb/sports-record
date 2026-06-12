@@ -1,0 +1,137 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MovementCategory {
+  time
+  count
+}
+
+enum MovementArea {
+  chest
+  shoulder
+  back
+  abdomen
+  arm
+  leg
+  body
+}
+
+model User {
+  id        String    @id @default(uuid())
+  name      String?
+  email     String    @unique
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  credential  UserCredential?
+  movements   Movement[]
+  fitnesses   Fitness[]
+  records     Record[]
+}
+
+model UserCredential {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  password  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Movement {
+  id        String           @id @default(uuid())
+  name      String
+  category  MovementCategory
+  userId    String?          // null 表示系统内置动作
+  area      MovementArea
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  deletedAt DateTime?
+
+  user             User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fitnessMovements FitnessMovement[]
+  recordMovements  RecordMovement[]
+}
+
+model Fitness {
+  id        String    @id @default(uuid())
+  userId    String
+  name      String
+  sortOrder Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fitnessMovements FitnessMovement[]
+}
+
+model FitnessMovement {
+  id         String @id @default(uuid())
+  fitnessId  String
+  movementId String
+  sortOrder  Int
+
+  fitness  Fitness      @relation(fields: [fitnessId], references: [id], onDelete: Cascade)
+  movement Movement     @relation(fields: [movementId], references: [id])
+  sets     FitnessSet[]
+}
+
+model FitnessSet {
+  id                 String @id @default(uuid())
+  fitnessMovementId  String
+  setNumber          Int
+  reps               Int
+  durationSeconds    Int
+  weightKg           Float
+  restSeconds        Int
+
+  fitnessMovement FitnessMovement @relation(fields: [fitnessMovementId], references: [id], onDelete: Cascade)
+}
+
+model Record {
+  id          String    @id @default(uuid())
+  userId      String
+  name        String
+  startedAt   DateTime
+  finishedAt  DateTime?
+  note        String?
+  isCompleted Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  deletedAt DateTime?
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recordMovements RecordMovement[]
+}
+
+model RecordMovement {
+  id          String @id @default(uuid())
+  recordId    String
+  movementId  String
+  sortOrder   Int
+
+  record  Record      @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  movement Movement   @relation(fields: [movementId], references: [id])
+  sets     RecordSet[]
+}
+
+model RecordSet {
+  id                String  @id @default(uuid())
+  recordMovementId  String
+  setNumber         Int
+  reps              Int
+  durationSeconds   Int
+  weightKg          Float
+  restSeconds       Int
+  isCompleted       Boolean @default(false)
+
+  recordMovement RecordMovement @relation(fields: [recordMovementId], references: [id], onDelete: Cascade)
+}
