@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# scripts
+scripts
+
+# else
+.vscode
+
+# sth to hide
+/docs/deployment-guide.md

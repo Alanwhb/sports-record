@@ -5,8 +5,7 @@ let nextConfig: NextConfig = {
   output: 'standalone',
 
   experimental: {
-    // 优化 CSS（压缩 & 去除未使用样式）
-    optimizeCss: true,
+    inlineCss: true,
   },
 };
 

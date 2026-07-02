@@ -4,32 +4,13 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('🌱 开始播种测试数据...');
+  const isProduction = process.env.NODE_ENV === 'production';
+  console.log(`🌱 开始播种数据（环境: ${isProduction ? '生产' : '开发/演示'}）...`);
 
-  // 1. 创建测试用户
-  const hashedPassword = await bcrypt.hash('test123456', 10);
-
-  const user = await prisma.user.upsert({
-    where: { email: 'test@demo.com' },
-    update: {},
-    create: {
-      name: '测试用户',
-      email: 'test@demo.com',
-    },
-  });
-
-  await prisma.userCredential.upsert({
-    where: { userId: user.id },
-    update: { password: hashedPassword },
-    create: {
-      userId: user.id,
-      password: hashedPassword,
-    },
-  });
-
-  console.log(`✅ 测试用户: test@demo.com / test123456`);
-
-  // 2. 创建系统预设动作（由 Prisma 自动生成 UUID）
+  // ================================================================
+  // 第一部分：系统预设数据（所有环境都需要）
+  // 幂等策略：按名称查找，已存在则跳过，不存在才创建
+  // ================================================================
   const presetMovements = [
     { name: '卧推', category: 'count' as const, area: 'chest' as const },
     { name: '俯卧撑', category: 'count' as const, area: 'chest' as const },
@@ -43,15 +24,66 @@ async function main() {
   ];
 
   const movementIds: Record<string, string> = {};
+  let createdCount = 0;
   for (const m of presetMovements) {
-    const created = await prisma.movement.create({
-      data: { name: m.name, category: m.category, area: m.area, userId: null },
+    // 关键：先查再写，保证幂等
+    const existing = await prisma.movement.findFirst({
+      where: { name: m.name, userId: null },
     });
-    movementIds[m.name] = created.id;
+    if (existing) {
+      movementIds[m.name] = existing.id;
+    } else {
+      const created = await prisma.movement.create({
+        data: { name: m.name, category: m.category, area: m.area, userId: null },
+      });
+      movementIds[m.name] = created.id;
+      createdCount++;
+    }
   }
-  console.log(`✅ ${presetMovements.length} 个系统预设动作`);
+  console.log(`✅ 系统预设动作: ${Object.keys(movementIds).length} 个（新增 ${createdCount} 个）`);
 
-  // 3. 用户自定义动作
+  // ================================================================
+  // 第二部分：演示/测试数据（仅开发/演示环境）
+  // 幂等策略：先清空旧演示数据，再重建 → 每次 seed 得到最新快照
+  // ================================================================
+  if (isProduction) {
+    console.log('⏭️ 生产环境，跳过演示数据');
+    await printSummary();
+    return;
+  }
+
+  console.log('--- 开始播种演示数据 ---');
+
+  // 清空旧的演示数据（按依赖顺序，先删子表再删父表）
+  await prisma.recordSet.deleteMany({});
+  await prisma.recordMovement.deleteMany({});
+  await prisma.record.deleteMany({});
+  await prisma.fitnessSet.deleteMany({});
+  await prisma.fitnessMovement.deleteMany({});
+  await prisma.fitness.deleteMany({});
+  await prisma.movement.deleteMany({ where: { userId: { not: null } } });
+  await prisma.userCredential.deleteMany({});
+  await prisma.user.deleteMany({});
+
+  // 1. 创建测试用户
+  const hashedPassword = await bcrypt.hash('test123456', 10);
+
+  const user = await prisma.user.create({
+    data: {
+      name: '测试用户',
+      email: 'test@demo.com',
+    },
+  });
+
+  await prisma.userCredential.create({
+    data: {
+      userId: user.id,
+      password: hashedPassword,
+    },
+  });
+  console.log('✅ 测试用户: test@demo.com / test123456');
+
+  // 2. 用户自定义动作
   for (const m of [
     { name: '自定义弯举', category: 'count' as const, area: 'arm' as const },
     { name: '自定义推举', category: 'count' as const, area: 'shoulder' as const },
@@ -63,7 +95,7 @@ async function main() {
   }
   console.log('✅ 2 个用户自定义动作');
 
-  // 4. 训练计划：胸背训练日
+  // 3. 训练计划：胸背训练日
   const fitness = await prisma.fitness.create({
     data: { userId: user.id, name: '胸背训练日', sortOrder: 0 },
   });
@@ -101,7 +133,7 @@ async function main() {
   }
   console.log(`✅ 训练计划 "${fitness.name}"`);
 
-  // 5. 今天的训练记录
+  // 4. 今天的训练记录
   const now = new Date();
   const today9am = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 0, 0);
   const today1015 = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 10, 15, 0);
@@ -134,7 +166,7 @@ async function main() {
   }
   console.log(`✅ 训练记录 "${r1.name}"`);
 
-  // 6. 昨天的训练记录
+  // 5. 昨天的训练记录
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
   const y14 = new Date(yesterday.getFullYear(), yesterday.getMonth(), yesterday.getDate(), 14, 0, 0);
@@ -167,14 +199,21 @@ async function main() {
   }
   console.log(`✅ 训练记录 "${r2.name}"`);
 
-  // 统计
+  await printSummary();
+}
+
+async function printSummary() {
   console.log(`\n📊 总计: ${await prisma.user.count()} 用户, ${await prisma.movement.count()} 动作, ${await prisma.fitness.count()} 计划, ${await prisma.record.count()} 记录`);
   console.log('🎉 播种完成！');
 }
 
 main()
-  .catch((e) => {
-    console.error('❌ 播种失败:', e);
-    process.exit(1);
+  .then(async () => {
+    await prisma.$disconnect();
+    process.exit(0);  // 强制退出：tsx 可能保持事件循环不退出
   })
-  .finally(() => prisma.$disconnect());
+  .catch(async (e) => {
+    console.error('❌ 播种失败:', e);
+    await prisma.$disconnect();
+    process.exit(1);
+  });
